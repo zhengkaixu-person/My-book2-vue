@@ -1,11 +1,26 @@
 <script setup lang="ts">
   import { useAuth } from '../hooks/useAuth';
+  import { useAuthMotion } from '../hooks/useAuthMotion';
   import { ArrowRight, Check, CircleAlert, Copy } from 'lucide-vue-next';
-  const { mode, form, error, busy, title, subtitle, auth, code, copied, fieldErrors, touchField, submit, copyCode } =
-    useAuth();
+  const {
+    mode,
+    form,
+    error,
+    busy,
+    title,
+    subtitle,
+    auth,
+    code,
+    copied,
+    fieldErrors,
+    touchField,
+    submit,
+    copyCode,
+  } = useAuth();
+  useAuthMotion(mode);
 </script>
 <template>
-  <div class="auth-layout">
+  <div ref="authLayout" class="auth-layout">
     <aside class="auth-brand">
       <a
         class="brand"
@@ -30,7 +45,7 @@
         <h2>{{ title }}</h2>
         <p class="muted">{{ subtitle }}</p>
         <label v-if="['login', 'register', 'recover'].includes(mode)"
-          >账号名<input
+          ><span class="auth-field-label account-label">账号名</span><input
             v-model="form.username"
             name="username"
             aria-label="账号名"
@@ -41,10 +56,20 @@
             @blur="touchField('username')"
             required
             maxlength="24"
-        /><span id="username-feedback" class="field-feedback" aria-live="polite"><template v-if="fieldErrors.username"><CircleAlert :size="13" aria-hidden="true" />{{ fieldErrors.username }}</template></span></label>
+          /><span
+            id="username-feedback"
+            class="field-feedback"
+            aria-live="polite"
+            ><template v-if="fieldErrors.username"
+              ><CircleAlert
+                :size="13"
+                aria-hidden="true"
+              />{{ fieldErrors.username }}</template
+            ></span
+          ></label
+        >
         <label v-if="['login', 'register', 'reset'].includes(mode)"
-          >{{ mode === 'reset' ? '新密码' : '密码'
-          }}<input
+          ><span class="auth-field-label">{{ mode === 'reset' ? '新密码' : '密码' }}</span><input
             v-model="form.password"
             name="password"
             :aria-label="mode === 'reset' ? '新密码' : '密码'"
@@ -55,9 +80,20 @@
             aria-describedby="password-feedback"
             @blur="touchField('password')"
             required
-        /><span id="password-feedback" class="field-feedback" aria-live="polite"><template v-if="fieldErrors.password"><CircleAlert :size="13" aria-hidden="true" />{{ fieldErrors.password }}</template></span></label>
+          /><span
+            id="password-feedback"
+            class="field-feedback"
+            aria-live="polite"
+            ><template v-if="fieldErrors.password"
+              ><CircleAlert
+                :size="13"
+                aria-hidden="true"
+              />{{ fieldErrors.password }}</template
+            ></span
+          ></label
+        >
         <label v-if="['register', 'reset'].includes(mode)"
-          >确认密码<input
+          ><span class="auth-field-label">确认密码</span><input
             v-model="form.confirm"
             name="confirm"
             aria-label="确认密码"
@@ -68,9 +104,20 @@
             aria-describedby="confirm-feedback"
             @blur="touchField('confirm')"
             required
-        /><span id="confirm-feedback" class="field-feedback" aria-live="polite"><template v-if="fieldErrors.confirm"><CircleAlert :size="13" aria-hidden="true" />{{ fieldErrors.confirm }}</template></span></label>
+          /><span
+            id="confirm-feedback"
+            class="field-feedback"
+            aria-live="polite"
+            ><template v-if="fieldErrors.confirm"
+              ><CircleAlert
+                :size="13"
+                aria-hidden="true"
+              />{{ fieldErrors.confirm }}</template
+            ></span
+          ></label
+        >
         <label v-if="mode === 'recover'"
-          >恢复码<input
+          ><span class="auth-field-label">恢复码</span><input
             v-model="form.code"
             name="recovery-code"
             aria-label="恢复码"
@@ -80,7 +127,18 @@
             @blur="touchField('code')"
             required
             autocomplete="off"
-        /><span id="recovery-feedback" class="field-feedback" aria-live="polite"><template v-if="fieldErrors.code"><CircleAlert :size="13" aria-hidden="true" />{{ fieldErrors.code }}</template></span></label>
+          /><span
+            id="recovery-feedback"
+            class="field-feedback"
+            aria-live="polite"
+            ><template v-if="fieldErrors.code"
+              ><CircleAlert
+                :size="13"
+                aria-hidden="true"
+              />{{ fieldErrors.code }}</template
+            ></span
+          ></label
+        >
         <template v-if="['recovery-code', 'reset-success'].includes(mode)">
           <p>账号名：{{ auth.recoveryUsername }}</p>
           <div class="recovery-code">{{ code }}</div>
@@ -109,7 +167,7 @@
             />我已保存恢复码</label
           >
         </template>
-        <small class="muted">预览数据仅在当前页面有效，刷新后清空。</small>
+        <small class="muted">账号由后端保存；当前登录状态仅在本次页面内有效。</small>
         <p
           v-if="error"
           class="error"
@@ -118,7 +176,7 @@
           {{ error }}
         </p>
         <button
-          class="btn primary"
+          class="btn primary auth-submit"
           :disabled="busy"
         >
           {{
@@ -129,7 +187,7 @@
                   register: '创建账号',
                   recover: '验证并继续',
                   reset: '确认重置密码',
-                  'recovery-code': '已保存，进入我的空间',
+                  'recovery-code': '已保存，前往登录',
                   'reset-success': '返回登录',
                 }[mode]
           }}

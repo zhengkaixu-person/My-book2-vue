@@ -14,5 +14,16 @@
 .field-feedback{display:flex;align-items:flex-start;gap:6px;min-height:18px;color:#a45143;font-size:12px;font-weight:400;line-height:18px;letter-spacing:.1px}
 .field-feedback svg{flex-shrink:0;margin-top:2px}
 .auth-form>label:has(.field-feedback){gap:7px;margin-bottom:-9px}
+.auth-layout{overflow:clip}
+.auth-field-label{display:block}
+.auth-form .account-label{font-weight:600;letter-spacing:.1em;color:#426355}
+.auth-form input[name="username"]{font-family:'Segoe UI Variable','Segoe UI','Noto Sans SC Variable',sans-serif;font-size:15px;font-weight:500;letter-spacing:.035em;font-variant-numeric:lining-nums}
+.auth-form input[name="username"]::placeholder{font-weight:400;letter-spacing:.025em;font-size:14px}
+.auth-form .auth-submit{position:relative;isolation:isolate;overflow:hidden;min-height:42px;padding:12px 20px;background:linear-gradient(120deg,#3c6a5a,#426f5f);border-color:transparent;box-shadow:0 3px 9px #244e3d0a;transition:transform .36s cubic-bezier(.22,1,.36,1),box-shadow .36s ease,filter .36s ease}
+.auth-submit::before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(120deg,#315a4b,#497c67);opacity:0;transition:opacity .36s ease}
+.auth-submit::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 20%,#ffffff18 48%,transparent 76%);transform:translateX(-140%);transition:transform .65s cubic-bezier(.22,1,.36,1)}
+@media(hover:hover){.auth-form .auth-submit:hover:not(:disabled){background:linear-gradient(120deg,#3c6a5a,#426f5f);transform:translateY(-2px);box-shadow:0 8px 20px #244e3d22;filter:saturate(1.06)}.auth-submit:hover:not(:disabled)::before{opacity:1}.auth-submit:hover:not(:disabled)::after{transform:translateX(140%)}}
+.auth-form .auth-submit:active:not(:disabled){transform:translateY(0) scale(.985);box-shadow:0 2px 6px #244e3d18;transition-duration:.12s}
+.auth-form .auth-submit:focus-visible{outline:2px solid #709586;outline-offset:4px}
 .memory-notice{margin:0;padding:10px 24px;background:var(--warn);color:#80633b;font-size:12px;line-height:1.7}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}.auth-form .auth-submit:hover:not(:disabled),.auth-form .auth-submit:active:not(:disabled),.auth-submit::after{transform:none}}

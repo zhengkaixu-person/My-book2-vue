@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue';
 import type { NodeViewProps } from '@tiptap/vue-3';
 import type { MindNode } from '../types';
+import { createNodeId } from '../utils/nodeId';
 export type MindAction = { type: 'edit' | 'add' | 'remove' | 'toggle'; id: string; text?: string };
 export function useMindMap(props: NodeViewProps) {
   const zoom = ref(1);
@@ -13,7 +14,7 @@ export function useMindMap(props: NodeViewProps) {
       if (n.id === action.id) {
         if (action.type === 'edit') n.text = action.text || '未命名节点';
         if (action.type === 'add') {
-          n.children.push({ id: crypto.randomUUID(), text: '新节点', children: [] });
+          n.children.push({ id: createNodeId(), text: '新节点', children: [] });
           n.collapsed = false;
         }
         if (action.type === 'toggle') n.collapsed = !n.collapsed;

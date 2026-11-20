@@ -1,42 +1,49 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { loginAccount, registerAccount, resetAccount, verifyRecovery } from '../../src/services/auth'
-import { accounts, projectsRepository } from '../../src/services/repository'
+import { loginAccount, registerAccount, resetAccount, verifyRecovery, usernameExists, getCurrentUser } from '../../src/services/auth'
 import { useAuthStore } from '../../src/stores/auth'
-beforeEach(() => { setActivePinia(createPinia()) })
-describe('内存预览账号与数据隔离', () => {
-  it('账号名忽略大小写，拒绝重复且不保存明文密码', async () => {
-    await registerAccount('Alice', 'secret')
-    await expect(registerAccount('alice', 'another')).rejects.toThrow('已被使用')
-    expect(await loginAccount('ALICE', 'secret')).toBe('alice')
-    expect(JSON.stringify(await accounts.get('alice'))).not.toContain('secret')
-    await expect(loginAccount('alice', 'wrong')).rejects.toThrow('不正确')
+const fetchMock = vi.fn()
+const ok = (data: unknown) => new Response(JSON.stringify({ code: 200, message: 'success', data }), { status: 200 })
+beforeEach(() => { setActivePinia(createPinia()); vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset() })
+afterEach(() => vi.unstubAllGlobals())
+describe('后端账号接口契约', () => {
+  it('公开注册不携带旧Token，使用后端恢复码', async () => {
+    useAuthStore().signIn({ id: 1, username: 'old' }, 'old-token')
+    fetchMock.mockResolvedValueOnce(ok({ username: 'alice', recoveryCode: 'CaseSensitive-Code' }))
+    expect(await registerAccount(' Alice ', ' Password123 ')).toEqual({ username: 'alice', recoveryCode: 'CaseSensitive-Code' })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('/api/users/addUser')
+    expect(init.headers.Authorization).toBeUndefined()
+    expect(JSON.parse(init.body)).toEqual({ username: 'alice', password: ' Password123 ' })
   })
-  it('恢复码重置密码后轮换，旧密码和旧恢复码不可用', async () => {
-    const { code } = await registerAccount('alice', 'old')
-    expect(await verifyRecovery('alice', code)).toBe('alice')
-    const nextCode = await resetAccount('alice', code, 'new')
-    expect(nextCode).not.toBe(code)
-    await expect(loginAccount('alice', 'old')).rejects.toThrow()
-    await expect(verifyRecovery('alice', code)).rejects.toThrow()
-    expect(await loginAccount('alice', 'new')).toBe('alice')
-    expect(await verifyRecovery('alice', nextCode)).toBe('alice')
+  it('登录后用返回Token获取当前用户，POST不发送请求体', async () => {
+    fetchMock.mockResolvedValueOnce(ok({ token: 'new-token' })).mockResolvedValueOnce(ok({ id: 7, username: 'alice' }))
+    expect(await loginAccount('Alice', 'Secret123')).toEqual({ token: 'new-token', user: { id: 7, username: 'alice' } })
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/users/getUser')
+    expect(fetchMock.mock.calls[1]![1]).toMatchObject({ method: 'POST', headers: { Authorization: 'Bearer new-token' }, body: undefined })
   })
-  it('用户查询项目时不会读取其他账号的笔记', async () => {
-    const project = { id: 'one', owner: 'alice', title: '私有笔记', tags: [], summary: '', content: '<p>记录</p>', createdAt: 1, updatedAt: 1 }
-    await projectsRepository.save(project)
-    expect(await projectsRepository.list('alice')).toHaveLength(1)
-    expect(await projectsRepository.list('bob')).toEqual([])
-    await projectsRepository.remove(project)
-    expect(await projectsRepository.list('alice')).toEqual([])
+  it('精确解析exists字符串，而不是把非空字符串当成true', async () => {
+    fetchMock.mockResolvedValueOnce(ok('itNot:false')).mockResolvedValueOnce(ok('itNot:true'))
+    expect(await usernameExists('Alice')).toBe(false)
+    expect(await usernameExists('Alice')).toBe(true)
   })
-  it('新建页面状态不会恢复旧账号、项目或登录状态', async () => {
-    await registerAccount('alice', 'secret')
-    useAuthStore().signIn('alice')
-    await projectsRepository.save({ id: 'one', owner: 'alice', title: '笔记', tags: [], summary: '', content: '<p>内容</p>', createdAt: 1, updatedAt: 1 })
-    setActivePinia(createPinia())
-    expect(useAuthStore().username).toBe('')
-    expect(await accounts.get('alice')).toBeUndefined()
-    expect(await projectsRepository.list('alice')).toEqual([])
+  it('恢复码保留大小写，重置使用password字段并再次提交原恢复码', async () => {
+    fetchMock.mockResolvedValueOnce(ok(true)).mockResolvedValueOnce(ok({ username: 'alice', recoveryCode: 'New-Code' }))
+    await verifyRecovery(' Alice ', 'Mixed-Case')
+    expect(await resetAccount('alice', 'Mixed-Case', 'NewPass123')).toEqual({ username: 'alice', recoveryCode: 'New-Code' })
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({ username: 'alice', recoveryCode: 'Mixed-Case' })
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({ username: 'alice', recoveryCode: 'Mixed-Case', password: 'NewPass123' })
+  })
+  it('展示后端400提示，处理非JSON的401并清除当前会话', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ code: 400, message: '密码错误请重新输入！', data: null }), { status: 400 }))
+    await expect(loginAccount('alice', 'wrong')).rejects.toThrow('密码错误请重新输入！')
+    useAuthStore().signIn({ id: 1, username: 'alice' }, 'expired')
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }))
+    await expect(getCurrentUser()).rejects.toThrow('登录已失效')
+    expect(useAuthStore().token).toBe('')
+  })
+  it('网络异常有明确提示', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(loginAccount('alice', 'password')).rejects.toThrow('无法连接后端')
   })
 })

@@ -2,7 +2,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useUiStore } from '../stores/ui'
-import { loginAccount, registerAccount, verifyRecovery, resetAccount } from '../services/auth'
+import { loginAccount, registerAccount, verifyRecovery, resetAccount, usernameExists } from '../services/auth'
 import { useAuthValidation } from './useAuthValidation'
 export function useAuth() {
   const route = useRoute(), router = useRouter(), auth = useAuthStore(), ui = useUiStore()
@@ -24,20 +24,21 @@ export function useAuth() {
     }
     busy.value = true
     try {
-      if (mode.value === 'login') { auth.signIn(await loginAccount(form.username, form.password)); await router.push('/workspace') }
+      if (mode.value === 'login') { const session = await loginAccount(form.username, form.password); auth.signIn(session.user, session.token); form.password = ''; await router.push('/workspace') }
       else if (mode.value === 'register') {
         if (form.password !== form.confirm) throw new Error('两次输入的密码不一致')
+        if (await usernameExists(form.username)) throw new Error('该账号名已被使用，请更换一个')
         const result = await registerAccount(form.username, form.password)
-        auth.pendingRecoveryCode = result.code; auth.recoveryUsername = result.username; await router.push('/auth/recovery-code')
+        auth.pendingRecoveryCode = result.recoveryCode; auth.recoveryUsername = result.username; await router.push('/auth/recovery-code')
       } else if (mode.value === 'recover') { auth.recoveryUsername = await verifyRecovery(form.username, form.code); auth.recoveryProof = form.code; await router.push('/auth/reset') }
       else if (mode.value === 'reset') {
         if (!form.password) throw new Error('请输入新密码')
         if (form.password !== form.confirm) throw new Error('两次输入的密码不一致')
-        auth.resetCode = await resetAccount(auth.recoveryUsername, auth.recoveryProof, form.password); auth.recoveryProof = ''; await router.push('/auth/reset-success')
+        const result = await resetAccount(auth.recoveryUsername, auth.recoveryProof, form.password); auth.resetCode = result.recoveryCode; auth.recoveryUsername = result.username; auth.recoveryProof = ''; await router.push('/auth/reset-success')
       } else {
         if (!form.saved) throw new Error('请先保存恢复码并勾选确认')
-        if (mode.value === 'recovery-code') { auth.signIn(auth.recoveryUsername); auth.pendingRecoveryCode = ''; await router.push('/workspace') }
-        else { auth.resetCode = ''; await router.push('/auth/login') }
+        form.username = auth.recoveryUsername
+        auth.pendingRecoveryCode = ''; auth.resetCode = ''; await router.push('/auth/login')
       }
     } catch (e) { error.value = e instanceof Error ? e.message : '操作失败，请重试' } finally { busy.value = false }
   }

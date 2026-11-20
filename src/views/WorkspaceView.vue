@@ -27,7 +27,7 @@ const { auth, projects, active, selected, menu, error, busy, mobileOpen, dialog,
     </aside>
     <main class="workspace-main">
       <header class="workspace-header"><button class="icon-button mobile-menu" aria-label="展开项目列表" @click="mobileOpen = true"><Menu :size="20"/></button><RouterLink to="/workspace">我的空间</RouterLink><span>/</span><span>{{ active?.title || ($route.path.endsWith('/import') ? '导入 Markdown' : '首页') }}</span><span class="header-status" :class="{ 'danger-text': projects.status === 'error' }">{{ active ? ({ saved: '✓ 已暂存', saving: '正在暂存…', error: '暂存失败 · 请重试' }[projects.status]) : '每一次记录，都值得留下' }}</span></header>
-      <p class="memory-notice">当前为内存预览，尚未连接后端；刷新或关闭页面后，账号和笔记数据会清空。</p>
+      <p class="memory-notice">账号与已导入笔记保存在服务器；其他笔记操作与后续编辑暂存于当前页面。刷新后需重新登录。</p>
       <p v-if="error && !dialog.mode" class="error content">{{ error }}</p>
       <RouterView v-slot="{ Component }"><component :is="Component" :key="$route.fullPath" /></RouterView>
     </main>

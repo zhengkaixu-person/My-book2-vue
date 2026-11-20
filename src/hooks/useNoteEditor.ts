@@ -8,6 +8,7 @@ import { MindMapExtension } from '../editor/mindmap'
 import { useProjectsStore } from '../stores/projects'
 import { useUiStore } from '../stores/ui'
 import { errorMessage } from '../utils/format'
+import { createNodeId } from '../utils/nodeId'
 const ResizableImage = Image.extend({ addAttributes() { return { ...this.parent?.(), width: { default: '100%', renderHTML: attrs => ({ width: attrs.width }) } } } })
 export function useNoteEditor() {
   const route = useRoute(), router = useRouter(), store = useProjectsStore(), ui = useUiStore()
@@ -82,7 +83,7 @@ export function useNoteEditor() {
   }
   function insertImage() { if (!imageData.value) return; editor.value?.chain().focus().setImage({ src: imageData.value, alt: '笔记图片' }).run(); imageModal.value = false }
   async function pasteImage(file: File) { try { const data = await readImage(file); editor.value?.chain().focus().setImage({ src: data, alt: file.name }).run() } catch (e) { ui.notify(errorMessage(e)) } }
-  function addMindMap() { editor.value?.chain().focus().insertContent({ type: 'mindMap', attrs: { tree: { id: crypto.randomUUID(), text: '中心主题', children: [{ id: crypto.randomUUID(), text: '新的想法', children: [] }] } } }).run() }
+  function addMindMap() { editor.value?.chain().focus().insertContent({ type: 'mindMap', attrs: { tree: { id: createNodeId(), text: '中心主题', children: [{ id: createNodeId(), text: '新的想法', children: [] }] } } }).run() }
   function resizeImage(width: string) { editor.value?.chain().focus().updateAttributes('image', { width }).run() }
   return { editor, project, store, context, linkModal, query, targetId, selectedText, linkProjects, imageModal, imageData, imageError, imageBusy, flush, retry, onContextMenu, hideContext, openLink, confirmLink, unlink, openCurrentLink, openImage, chooseImage, insertImage, addMindMap, resizeImage }
 }

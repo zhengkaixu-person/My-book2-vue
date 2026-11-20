@@ -1,4 +1,4 @@
-import { computed, inject, onMounted, provide, reactive, ref } from 'vue'
+import { computed, inject, onMounted, provide, reactive, ref, watch } from 'vue'
 import type { InjectionKey } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -14,6 +14,7 @@ export function useWorkspace() {
   const dialog = reactive({ mode: '' as '' | 'create' | 'rename' | 'delete', id: '', name: '' })
   const active = computed(() => projects.items.find(p => p.id === route.params.id))
   const greeting = computed(() => { const h = new Date().getHours(); return h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好' })
+  watch(() => auth.token, token => { if (!token) { projects.clear(); useImportStore().clear(); void router.replace('/auth/login') } })
   onMounted(async () => { try { await projects.load() } catch (e) { error.value = errorMessage(e) } })
   function openProject(id: string) { mobileOpen.value = false; menu.value = ''; router.push('/workspace/project/' + id) }
   function openDialog(mode: 'create' | 'rename' | 'delete', id = '') { dialog.mode = mode; dialog.id = id; dialog.name = projects.items.find(p => p.id === id)?.title || ''; menu.value = ''; error.value = '' }

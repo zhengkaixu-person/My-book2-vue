@@ -11,14 +11,15 @@ export function useAuthValidation(mode: ComputedRef<string>, form: AuthForm) {
     const result: Record<Field, string> = { username: '', password: '', confirm: '', code: '' }
     if (['login', 'register', 'recover'].includes(mode.value)) {
       if (!form.username.trim()) result.username = '请填写账号名'
-      else if (mode.value === 'register' && !/^[a-z0-9_\-\u4e00-\u9fff]{2,24}$/i.test(form.username.trim())) {
-        result.username = '使用 2–24 位中文、字母、数字、下划线或短横线'
+      else if (mode.value === 'register' && form.username.trim().length > 24) {
+        result.username = '账号名不能超过 24 个字符'
       }
     }
     if (['login', 'register', 'reset'].includes(mode.value) && !form.password) {
       result.password = mode.value === 'reset' ? '请设置新的密码' : '请填写密码'
     }
     if (['register', 'reset'].includes(mode.value)) {
+      if (form.password && (form.password.length < 8 || new TextEncoder().encode(form.password).length > 72)) result.password = '密码至少 8 个字符，且不能超过 72 字节'
       if (!form.confirm) result.confirm = '请再次输入密码'
       else if (form.confirm !== form.password) result.confirm = '两次密码不一致，请检查后重试'
     }

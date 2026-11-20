@@ -1,15 +1,18 @@
-import { test, expect, type Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { test, expect } from './auth-fixture'
 async function register(page: Page, name: string) {
   if (page.url().endsWith('/auth/login')) await page.getByRole('link', { name: '还没有账号？ 创建账号' }).click()
   else await page.goto('/auth/register')
   await page.getByLabel('账号名', { exact: true }).fill(name)
-  await page.getByLabel('密码', { exact: true }).fill('test123')
-  await page.getByLabel('确认密码', { exact: true }).fill('test123')
+  await page.getByLabel('密码', { exact: true }).fill('Example123!')
+  await page.getByLabel('确认密码', { exact: true }).fill('Example123!')
   await page.getByRole('button', { name: '创建账号', exact: true }).click()
   await expect(page).toHaveURL(/recovery-code/)
   const code = await page.locator('.recovery-code').innerText()
   await page.getByLabel('我已保存恢复码').check()
-  await page.getByRole('button', { name: '已保存，进入我的空间' }).click()
+  await page.getByRole('button', { name: '已保存，前往登录' }).click()
+  await page.getByLabel('密码', { exact: true }).fill('Example123!')
+  await page.getByRole('button', { name: '登录我的空间' }).click()
   await expect(page).toHaveURL(/workspace$/)
   return code
 }
@@ -18,8 +21,8 @@ test('账号名重复校验、恢复码重置和旧码失效', async ({ page }) 
   await page.getByRole('button', { name: '退出登录' }).click()
   await page.getByRole('link', { name: '还没有账号？ 创建账号' }).click()
   await page.getByLabel('账号名', { exact: true }).fill('test_user')
-  await page.getByLabel('密码', { exact: true }).fill('test123')
-  await page.getByLabel('确认密码').fill('test123')
+  await page.getByLabel('密码', { exact: true }).fill('Example123!')
+  await page.getByLabel('确认密码', { exact: true }).fill('Example123!')
   await page.getByRole('button', { name: '创建账号', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('已被使用')
   await page.getByRole('link', { name: '已有账号？ 返回登录' }).click()
@@ -46,6 +49,34 @@ test('账号名重复校验、恢复码重置和旧码失效', async ({ page }) 
   await expect(page.getByRole('alert')).toContainText('不正确')
 })
 test('项目编辑、导图、文字关联与MD导入在页面内切换时保留', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true }))
+  await page.route('**/api/projects/getProjectById?*', route => route.fulfill({ json: {
+    code: 200, message: 'success', data: {
+      projectId: new URL(route.request().url()).searchParams.get('projectId'), version: 0, updatedAt: '2026-11-20T00:00:00Z',
+      contentJson: JSON.stringify({ type: 'doc', content: [
+        { type: 'paragraph', content: [{ type: 'text', text: '正文内容 [图片待补充：图片]' }] },
+        { type: 'table', content: [{ type: 'tableRow', content: [
+          { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'title' }] }] },
+        ] }] },
+      ] }),
+    },
+  } }))
+  await page.route('**/api/markdown/upload', async route => {
+    expect(route.request().headers()['content-type']).toContain('multipart/form-data; boundary=')
+    expect(route.request().headers().authorization).toMatch(/^Bearer /)
+    await route.fulfill({ json: { code: 200, message: 'success', data: {
+      projectId: '00000000-0000-4000-8000-000000000001', title: '导入学习笔记', version: 0,
+      contentJson: { type: 'doc', content: [
+        { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: '导入测试' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: '正文内容' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: '[图片待补充：图片]' }] },
+        { type: 'table', content: [{ type: 'tableRow', content: [
+          { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'title' }] }] },
+          { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: '标题' }] }] },
+        ] }] },
+      ] },
+    } } })
+  })
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   await register(page, 'notes_user')
@@ -115,11 +146,14 @@ test('移动端导航和账号隔离', async ({ page }) => {
   await expect(page.locator('.project-row')).toHaveCount(0)
 })
 
-test('刷新页面后不恢复账号和登录状态', async ({ page }) => {
+test('刷新页面后登录状态清空，但后端账号仍可登录', async ({ page }) => {
   await register(page, 'temporary_user')
-  await expect(page.locator('.memory-notice')).toContainText('刷新或关闭页面后')
+  await expect(page.locator('.memory-notice')).toContainText('刷新后需重新登录')
   await page.reload()
   await expect(page).toHaveURL(/auth\/login$/)
-  await register(page, 'temporary_user')
+  await page.getByLabel('账号名', { exact: true }).fill('temporary_user')
+  await page.getByLabel('密码', { exact: true }).fill('Example123!')
+  await page.getByRole('button', { name: '登录我的空间' }).click()
+  await expect(page).toHaveURL(/workspace$/)
   await expect(page.locator('.project-row')).toHaveCount(0)
 })
