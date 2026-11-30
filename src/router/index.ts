@@ -12,8 +12,11 @@ export const router = createRouter({ history: createWebHistory(), routes: [
     { path: 'import', component: () => import('../views/ImportView.vue') },
   ] }, { path: '/:pathMatch(.*)*', redirect: '/' },
 ] })
-router.beforeEach(to => {
+router.beforeEach(async to => {
   const auth = useAuthStore()
+  try { await auth.restore() }
+  catch (error) { useUiStore().notify(errorMessage(error)) }
+  if (to.path === '/auth/login' && auth.token && auth.username && !auth.signingOut) return '/workspace'
   if (!to.meta.public && (!auth.token || !auth.username)) return '/auth/login'
   if (to.path === '/auth/reset' && !auth.recoveryProof) return '/auth/recover'
   if (to.path === '/auth/recovery-code' && !auth.pendingRecoveryCode) return auth.username ? '/workspace' : '/auth/register'

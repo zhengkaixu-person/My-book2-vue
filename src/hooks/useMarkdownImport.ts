@@ -1,53 +1,74 @@
-import { computed, onMounted, ref } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useImportStore } from '../stores/import'
 import { useProjectsStore } from '../stores/projects'
-import { useUiStore } from '../stores/ui'
-import { parseMarkdown } from '../services/markdown'
-import { uploadMarkdown } from '../services/markdownUpload'
 import { useAuthStore } from '../stores/auth'
+import { useUiStore } from '../stores/ui'
+import { uploadMarkdown, uploadMarkdownBatch } from '../services/markdownUpload'
 import { errorMessage } from '../utils/format'
 export function useMarkdownImport() {
-  const importer = useImportStore(), projects = useProjectsStore(), ui = useUiStore(), router = useRouter(), route = useRoute()
-  const error = ref(''), busy = ref(false), dragging = ref(false)
-  const canImport = computed(() => !!importer.file && importer.draft.mode === 'new')
-  onMounted(() => { if (route.query.target) { importer.draft.target = String(route.query.target); importer.draft.mode = 'append' } })
-  async function chooseFile(event: Event | DragEvent) {
-    const file = 'dataTransfer' in event ? event.dataTransfer?.files[0] : (event.target as HTMLInputElement).files?.[0]
-    if (!file) return
-    if (busy.value) return
-    error.value = ''; busy.value = true; dragging.value = false
-    importer.file = null
-    importer.draft.filename = ''
-    try {
-      if (!/\.md$/i.test(file.name)) throw new Error('请选择 .md 文件')
-      if (!file.size) throw new Error('请选择非空的 MD 文件')
-      if (file.size > 10 * 1024 * 1024) throw new Error('MD 文件不能超过 10 MB')
-      const raw = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()), result = parseMarkdown(raw, file.name, projects.items)
-      Object.assign(importer.draft, { filename: file.name, raw, title: result.title, summary: result.summary, tags: result.tags.join('，'), html: result.html, warnings: result.warnings, links: result.links })
-      importer.file = file
-    } catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
-  }
-  function preview() { if (importer.draft.raw || importer.draft.filename) importer.step = 'preview'; else error.value = '请先选择一个 MD 文件' }
-  async function confirm() {
-    if (busy.value || importer.step === 'done') return
-    error.value = ''; busy.value = true
-    try {
-      const d = importer.draft
-      if (d.mode !== 'new') throw new Error('追加导入暂未开放，请选择创建新项目')
-      if (!canImport.value || !importer.file) throw new Error('请先选择一个 MD 文件')
-      const token = useAuthStore().token
-      const result = await uploadMarkdown(importer.file)
-      if (useAuthStore().token !== token) return
-      // 后端已保存正文；这里只登记当前页面的编辑器数据，不再次创建服务端项目。
-      await projects.create(result.title, { id: result.projectId, content: result.contentJson, version: result.version, originalMarkdown: d.raw, serverBacked: true })
-      d.title = result.title; d.resultId = result.projectId
-      importer.step = 'done'; ui.notify('Markdown 已导入并保存')
-    } catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
-  }
-  function openResult() { const id = importer.draft.resultId; importer.clear(); router.push('/workspace/project/' + id) }
-  function downloadOriginal() {
-    const url = URL.createObjectURL(importer.file || new Blob([importer.draft.raw], { type: 'text/markdown;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = importer.draft.filename; a.click(); URL.revokeObjectURL(url)
-  }
-  return { importer, projects, error, busy, dragging, canImport, chooseFile, preview, confirm, openResult, downloadOriginal }
+ const importer = useImportStore(), projects = useProjectsStore(), ui = useUiStore(), router = useRouter()
+ const error = ref(''), busy = ref(false), dragging = ref(false)
+ const canImport = computed(() => !!importer.file)
+ async function refreshProjects() {
+  projects.loadedOwner = ''
+  try { await projects.load(true) }
+  catch { error.value = '导入已完成，但项目列表刷新失败，请回首页刷新确认，无需重复导入。' }
+ }
+ async function chooseFile(event: Event | DragEvent) {
+  const files = Array.from(('dataTransfer' in event ? event.dataTransfer?.files : (event.target as HTMLInputElement).files) || [])
+  const file = files[0]
+  if (!file || busy.value) return
+  importer.clear(); error.value = ''; busy.value = true; dragging.value = false
+  try {
+   if (files.length > 20) throw new Error('每次最多导入20个文件')
+   if (files.some(f => !/\.md$/i.test(f.name))) throw new Error('请选择 .md 文件')
+   if (files.some(f => f.size === 0 || f.size > 10 * 1024 * 1024)) throw new Error('单个文件不能为空且不能超过10MB')
+   if (files.reduce((sum, f) => sum + f.size, 0) > 20 * 1024 * 1024) throw new Error('文件总大小不能超过20MB')
+   importer.files = files
+   // 仅显示原文，不在前端解析正文、标签、摘要或业务关联。
+   importer.draft.raw = await file.text(); importer.draft.filename = file.name; importer.file = file
+  } catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
+ }
+ function preview() { if (importer.file) importer.step = 'preview' }
+ async function confirm() {
+  if (busy.value || !importer.file || importer.step === 'done' || importer.uncertain) return
+  if (importer.files.length > 1) { await confirmBatch(); return }
+  busy.value = true; error.value = ''
+  try {
+   const token = useAuthStore().token, result = await uploadMarkdown(importer.file)
+   if (token !== useAuthStore().token) return
+   importer.draft.title = result.title; importer.draft.resultId = result.projectId
+   importer.step = 'done'; ui.notify('Markdown 已由服务器解析并保存')
+   await refreshProjects()
+  } catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
+ }
+ async function confirmBatch(retry = false) {
+  if (busy.value || importer.uncertain) return
+  const indices = retry ? importer.results.filter(r => !r.success).map(r => r.index) : importer.files.map((_, i) => i)
+  if (!indices.length) return
+  busy.value = true; error.value = ''
+  const token = useAuthStore().token
+  try {
+   const result = await uploadMarkdownBatch(indices.map(i => importer.files[i]!))
+   if (token !== useAuthStore().token) return
+   const previous = new Map(importer.results.map(r => [r.index, r]))
+   result.results.forEach(item => { const index = indices[item.index]!; previous.set(index, { ...item, index }) })
+   importer.results = [...previous.values()].sort((a, b) => a.index - b.index)
+   importer.step = 'done'
+   ui.notify(`本次导入成功 ${result.successCount} 篇，失败 ${result.failedCount} 篇`)
+   if (result.successCount > 0) await refreshProjects()
+  } catch (e) {
+   importer.uncertain = true
+   error.value = errorMessage(e) + '；导入结果暂无法确认，请先回首页核对列表，避免重复导入。'
+  } finally { busy.value = false }
+ }
+ async function openBatchResult(id: string | null) { if (id) await router.push('/workspace/project/' + id) }
+ async function openResult() { await router.push('/workspace/project/' + importer.draft.resultId) }
+ function downloadOriginal() {
+  if (!importer.file) return
+  const url = URL.createObjectURL(importer.file), a = document.createElement('a')
+  a.href = url; a.download = importer.file.name; a.click(); URL.revokeObjectURL(url)
+ }
+ return { importer, error, busy, dragging, canImport, chooseFile, preview, confirm, confirmBatch, openBatchResult, openResult, downloadOriginal }
 }

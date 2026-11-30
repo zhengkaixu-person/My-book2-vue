@@ -1,4 +1,5 @@
 export function formatTime(time: number) {
+  if (!Number.isFinite(time) || time <= 0) return '未提供更新时间'
   const delta = Date.now() - time
   if (delta < 60000) return '刚刚更新'
   const date = new Date(time), today = new Date().toDateString() === date.toDateString()

@@ -6,6 +6,8 @@ export const test = base.extend({
     const users = new Map<string, { id: number; username: string; password: string; recoveryCode: string }>()
     const tokens = new Map<string, string>()
     let sequence = 0
+    await page.route('**/api/link/getLinks', route => route.fulfill({ json: { code: 200, data: [] } }))
+    await page.route('**/api/projects/getTerms', route => route.fulfill({ json: { code: 200, data: [] } }))
     await page.route('**/api/projects/getProjectById?*', route => route.fulfill({ json: {
       code: 200, message: 'success', data: {
         projectId: new URL(route.request().url()).searchParams.get('projectId'),

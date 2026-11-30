@@ -4,9 +4,30 @@ import { loginAccount, registerAccount, resetAccount, verifyRecovery, usernameEx
 import { useAuthStore } from '../../src/stores/auth'
 const fetchMock = vi.fn()
 const ok = (data: unknown) => new Response(JSON.stringify({ code: 200, message: 'success', data }), { status: 200 })
-beforeEach(() => { setActivePinia(createPinia()); vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset() })
+beforeEach(() => { localStorage.clear(); setActivePinia(createPinia()); vi.stubGlobal('fetch', fetchMock); fetchMock.mockReset() })
 afterEach(() => vi.unstubAllGlobals())
 describe('后端账号接口契约', () => {
+  it('Token持久化到登录存储，刷新后从后端恢复当前用户', async () => {
+    useAuthStore().signIn({ id: 7, username: 'alice' }, 'saved-token')
+    expect(localStorage.getItem('paperspace.access-token')).toBe('saved-token')
+    setActivePinia(createPinia())
+    const restored = useAuthStore()
+    expect(restored.token).toBe('saved-token')
+    expect(restored.username).toBe('')
+    fetchMock.mockResolvedValueOnce(ok({ id: 7, username: 'alice' }))
+    await restored.restore()
+    expect(restored.username).toBe('alice')
+    restored.signOut()
+    expect(localStorage.getItem('paperspace.access-token')).toBeNull()
+  })
+  it('恢复时Token过期，清空store和持久化Token', async () => {
+    localStorage.setItem('paperspace.access-token', 'expired')
+    const restored = useAuthStore()
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }))
+    await expect(restored.restore()).rejects.toThrow('登录已失效')
+    expect(restored.token).toBe('')
+    expect(localStorage.getItem('paperspace.access-token')).toBeNull()
+  })
   it('公开注册不携带旧Token，使用后端恢复码', async () => {
     useAuthStore().signIn({ id: 1, username: 'old' }, 'old-token')
     fetchMock.mockResolvedValueOnce(ok({ username: 'alice', recoveryCode: 'CaseSensitive-Code' }))

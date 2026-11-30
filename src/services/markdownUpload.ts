@@ -9,6 +9,22 @@ export interface MarkdownUploadResponse {
   version: number
 }
 
+export interface BatchImportItem { index: number; fileName: string; success: boolean; projectId: string | null; title: string | null; message: string }
+export interface BatchImportResult { total: number; successCount: number; failedCount: number; results: BatchImportItem[] }
+export async function uploadMarkdownBatch(files: File[]): Promise<BatchImportResult> {
+  const token = useAuthStore().token
+  if (!token) throw new Error('请先登录后再导入')
+  const body = new FormData()
+  files.forEach(file => body.append('files', file))
+  const result = await request<BatchImportResult>('/projects/batchImport', { method: 'POST', body, token })
+  if (!result || result.total !== files.length || !Array.isArray(result.results) || result.results.length !== files.length ||
+      result.results.some((item, index) => item.index !== index || typeof item.success !== 'boolean' || (item.success && !item.projectId)) ||
+      result.successCount !== result.results.filter(item => item.success).length || result.failedCount !== result.total - result.successCount) {
+    throw new Error('批量导入结果格式不正确，请到列表确认实际导入情况')
+  }
+  return result
+}
+
 export async function uploadMarkdown(file: File): Promise<MarkdownUploadResponse> {
   const token = useAuthStore().token
   if (!token) throw new Error('请先登录后再导入')

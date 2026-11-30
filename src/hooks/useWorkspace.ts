@@ -6,41 +6,89 @@ import { useProjectsStore } from '../stores/projects'
 import { useUiStore } from '../stores/ui'
 import { useImportStore } from '../stores/import'
 import { errorMessage } from '../utils/format'
-import { sampleContent } from '../utils/sample'
+import { useProjectOrder } from './useProjectOrder'
+import { useProjectTree } from './useProjectTree'
 const workspaceKey: InjectionKey<ReturnType<typeof useWorkspace>> = Symbol('workspace')
 export function useWorkspace() {
   const route = useRoute(), router = useRouter(), auth = useAuthStore(), projects = useProjectsStore(), ui = useUiStore()
   const selected = ref(''), menu = ref(''), error = ref(''), busy = ref(false), mobileOpen = ref(false)
+  const managing = ref(false), checkedIds = ref<string[]>([]), batchConfirm = ref(false)
+  const order = useProjectOrder(managing, busy, error)
+  const tree = useProjectTree(order.orderRows, computed(() => String(route.params.id || '')), managing)
+  const batchTargets = ref<{ id: string; title: string }[]>([])
+  const allChecked = computed(() => projects.items.length > 0 && checkedIds.value.length === projects.items.length)
+  const someChecked = computed(() => checkedIds.value.length > 0 && !allChecked.value)
+  watch(() => projects.items.map(p => p.id), ids => { checkedIds.value = checkedIds.value.filter(id => ids.includes(id)) })
+  function toggleManaging() {
+    if (busy.value) return
+    if (managing.value && order.orderDirty.value && !window.confirm('排序尚未保存，确定放弃本次调整？')) return
+    managing.value = !managing.value; checkedIds.value = []; menu.value = ''; error.value = ''
+  }
+  function toggleChecked(id: string) {
+    if (busy.value || order.orderClicksBlocked()) return
+    checkedIds.value = checkedIds.value.includes(id) ? checkedIds.value.filter(value => value !== id) : [...checkedIds.value, id]
+  }
+  function toggleAll() { if (!busy.value) checkedIds.value = allChecked.value ? [] : projects.items.map(p => p.id) }
+  function requestBatchDelete() {
+    if (busy.value || !checkedIds.value.length) return
+    batchTargets.value = projects.items.filter(p => checkedIds.value.includes(p.id)).map(p => ({ id: p.id, title: p.title }))
+    batchConfirm.value = true; error.value = ''
+  }
+  function closeBatchDelete() { if (!busy.value) batchConfirm.value = false }
+  async function confirmBatchDelete() {
+    if (busy.value || !batchTargets.value.length) return
+    busy.value = true; error.value = ''
+    const token = auth.token, ids = batchTargets.value.map(p => p.id), currentId = String(route.params.id || '')
+    try {
+      const count = await projects.batchRemove(ids)
+      if (auth.token !== token) return
+      checkedIds.value = []; managing.value = false; batchConfirm.value = false
+      ui.notify(`已删除 ${count} 篇笔记`)
+    } catch (e) {
+      if (auth.token !== token) return
+      checkedIds.value = ids.filter(id => projects.items.some(p => p.id === id))
+      batchConfirm.value = false; error.value = errorMessage(e)
+    } finally {
+      if (auth.token === token && projects.deletedIds.includes(currentId)) await router.replace('/workspace')
+      busy.value = false
+    }
+  }
   const dialog = reactive({ mode: '' as '' | 'create' | 'rename' | 'delete', id: '', name: '' })
+  const deleteHasChildren = computed(() => dialog.mode === 'delete' && projects.items.some(p => p.parentId === dialog.id))
+  const batchDeleteHasChildren = computed(() => {
+    const ids = new Set(batchTargets.value.map(p => p.id))
+    return projects.items.some(p => p.parentId && ids.has(p.parentId))
+  })
   const active = computed(() => projects.items.find(p => p.id === route.params.id))
   const greeting = computed(() => { const h = new Date().getHours(); return h < 12 ? '上午好' : h < 18 ? '下午好' : '晚上好' })
   watch(() => auth.token, token => { if (!token) { projects.clear(); useImportStore().clear(); void router.replace('/auth/login') } })
   onMounted(async () => { try { await projects.load() } catch (e) { error.value = errorMessage(e) } })
-  function openProject(id: string) { mobileOpen.value = false; menu.value = ''; router.push('/workspace/project/' + id) }
+  function openProject(id: string) { if (busy.value) return; mobileOpen.value = false; menu.value = ''; router.push('/workspace/project/' + id) }
   function openDialog(mode: 'create' | 'rename' | 'delete', id = '') { dialog.mode = mode; dialog.id = id; dialog.name = projects.items.find(p => p.id === id)?.title || ''; menu.value = ''; error.value = '' }
   function closeDialog() { if (!busy.value) dialog.mode = '' }
   async function confirmDialog() {
+    if (busy.value) return
     error.value = ''; busy.value = true
     try {
       if (dialog.mode !== 'delete' && !dialog.name.trim()) throw new Error('项目名称不能为空')
-      if (dialog.mode === 'create') { const p = await projects.create(dialog.name); openProject(p.id); ui.notify('项目已创建') }
-      if (dialog.mode === 'rename') { projects.update(dialog.id, { title: dialog.name.trim() }); await projects.save(dialog.id); ui.notify('项目名称已更新') }
-      if (dialog.mode === 'delete') { await projects.remove(dialog.id); if (route.params.id === dialog.id) await router.push('/workspace'); ui.notify('项目已删除') }
+      if (dialog.mode === 'create') { const p = await projects.create(dialog.name); mobileOpen.value = false; await router.push('/workspace/project/' + p.id); ui.notify('项目已创建') }
+      if (dialog.mode === 'rename') { await projects.rename(dialog.id, dialog.name.trim()); ui.notify('项目名称已更新') }
+      if (dialog.mode === 'delete') {
+        const id = dialog.id, currentId = String(route.params.id || '')
+        try { await projects.remove(id) }
+        finally { if ((currentId === id && projects.deletedId === id) || projects.deletedIds.includes(currentId)) await router.replace('/workspace') }
+        if (selected.value === id) selected.value = ''
+        ui.notify('项目已删除')
+      }
       dialog.mode = ''
     } catch (e) { error.value = errorMessage(e) } finally { busy.value = false }
   }
-  async function logout() { const failure = await router.push('/auth/login'); if (failure) return; projects.clear(); useImportStore().clear(); auth.signOut() }
-  async function loadSamples() {
-    busy.value = true
-    try {
-      const mysql = await projects.create('MySQL 学习笔记', { summary: '索引、事务与查询优化', content: '<h2>索引，让查询更高效</h2><p>记录 B+ 树索引、联合索引与最左前缀规则。</p><h2>事务</h2><p>原子性、一致性、隔离性、持久性。</p>' })
-      const p = await projects.create('产品设计笔记', { summary: '梳理笔记网站的产品功能与交互思路', tags: ['产品设计'], content: sampleContent(mysql.id) })
-      await projects.create('灵感收集', { summary: '把偶然遇见的想法留在这里', content: '<h2>今天的新想法</h2><p>从一条想法开始，慢慢建立自己的知识体系。</p>' })
-      await projects.create('阅读与思考', { summary: '在阅读中，看见新的可能', content: '<h2>读书笔记</h2><p>记下触动你的句子，也记下自己的思考。</p>' })
-      openProject(p.id)
-    } catch (e) { ui.notify(errorMessage(e)) } finally { busy.value = false }
+  async function logout() {
+    auth.signingOut = true
+    try { const failure = await router.push('/auth/login'); if (failure) return; projects.clear(); useImportStore().clear(); auth.signOut() }
+    finally { auth.signingOut = false }
   }
-  const context = { auth, projects, ui, active, selected, menu, error, busy, mobileOpen, dialog, greeting, openProject, openDialog, closeDialog, confirmDialog, logout, loadSamples }
+  const context = { ...order, ...tree, auth, projects, ui, active, selected, menu, error, busy, mobileOpen, dialog, deleteHasChildren, batchDeleteHasChildren, greeting, managing, checkedIds, allChecked, someChecked, batchConfirm, batchTargets, toggleManaging, toggleChecked, toggleAll, requestBatchDelete, closeBatchDelete, confirmBatchDelete, openProject, openDialog, closeDialog, confirmDialog, logout }
   provide(workspaceKey, context)
   return context
 }

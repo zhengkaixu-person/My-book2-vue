@@ -167,7 +167,7 @@
             />我已保存恢复码</label
           >
         </template>
-        <small class="muted">账号由后端保存；当前登录状态仅在本次页面内有效。</small>
+        <small class="muted">刷新后自动恢复登录；登录凭据失效时需要重新登录。</small>
         <p
           v-if="error"
           class="error"

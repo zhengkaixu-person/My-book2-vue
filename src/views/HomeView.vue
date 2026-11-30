@@ -2,7 +2,7 @@
   import { Plus, Upload, ArrowUpRight, BookOpen } from 'lucide-vue-next';
   import { useWorkspaceActions } from '../hooks/useWorkspace';
   import { formatTime } from '../utils/format';
-  const { auth, projects, greeting, busy, openDialog, openProject, loadSamples } =
+  const { auth, projects, greeting, openDialog, openProject } =
     useWorkspaceActions();
 </script>
 <template>
@@ -30,7 +30,7 @@
       <span class="muted small">{{ projects.items.length }} 个项目</span>
     </div>
     <div
-      v-if="!projects.items.length"
+      v-if="!projects.items.length && !projects.loading && !projects.loadError"
       class="empty-state"
     >
       <BookOpen
@@ -38,14 +38,8 @@
         :stroke-width="1.2"
       />
       <h3>你的知识花园，等待第一颗种子</h3>
-      <p class="muted">点击“新建项目”开始记录，也可以先看看示例。</p>
-      <button
-        class="text-link"
-        :disabled="busy"
-        @click="loadSamples"
-      >
-        {{ busy ? '准备示例中…' : '添加示例笔记 →' }}
-      </button>
+      <p class="muted">点击“新建项目”开始记录，也可以导入 MD 文件。</p>
+
     </div>
     <div
       v-for="p in projects.sorted"
